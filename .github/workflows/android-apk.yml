@@ -1,0 +1,52 @@
+name: android-apk
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "android/**"
+      - "src/**"
+      - "guest/**"
+      - "scripts/build-guest.sh"
+      - "Makefile"
+      - ".github/workflows/android-apk.yml"
+jobs:
+  apk-debug:
+    # x86_64 runner: the NDK host clang is x86_64; the guest/loader
+    # output is arm64 regardless. Native execution is proven by ci.yml
+    # on ubuntu-24.04-arm; this job proves the APK packages + verifies.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Install clang + lld (guest cross-compile only) and NDK
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang lld file zip
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018"
+      - name: Build debug APK
+        run: |
+          set -o pipefail
+          sh android/build-apk.sh 2>&1 | tee apk-build.log
+      - name: Verify APK identity
+        run: |
+          set -x
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/apksigner" verify --verbose android/build/ina-debug.apk
+          "$BT/aapt2" dump badging android/build/ina-debug.apk
+          file android/build/lib/arm64-v8a/libina_loader.so
+          sha256sum android/build/ina-debug.apk | tee apk-sha256.txt
+      - name: Upload APK artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ina-debug-apk
+          path: |
+            android/build/ina-debug.apk
+            apk-build.log
+            apk-sha256.txt
+          if-no-files-found: warn

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="feather_button" type="id"/>
+    <item name="sheet_input" type="id"/>
+    <item name="tab_sources" type="id"/>
+    <item name="tab_library" type="id"/>
+    <item name="tab_certificates" type="id"/>
+    <item name="tab_settings" type="id"/>
+    <item name="add_source_button" type="id"/>
+    <item name="add_source_submit" type="id"/>
+    <item name="sheet_cancel" type="id"/>
+    <item name="frame_close" type="id"/>
+</resources>

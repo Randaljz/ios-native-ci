@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ina: clean-room iOS-native runtime packaged as a sideloadable APK.
+     The Mach-O loader is a native arm64 PIE executable shipped as
+     lib/arm64-v8a/libina_loader.so so Android extracts it into
+     nativeLibraryDir, the one app-owned location that stays executable
+     under W^X (targetSdk 34). extractNativeLibs=true is required for
+     that extraction; do not switch to false or the loader cannot run. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="dev.ina.iosnative"
+    android:versionCode="1"
+    android:versionName="0.1.0">
+
+    <uses-sdk
+        android:minSdkVersion="28"
+        android:targetSdkVersion="34" />
+
+    <!-- Guest networking (NSURLSession subset) runs in the loader
+         process; it needs INTERNET if a host transport is present. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <application
+        android:label="@string/app_name"
+        android:debuggable="true"
+        android:allowBackup="false"
+        android:extractNativeLibs="true"
+        android:supportsRtl="true">
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:configChanges="orientation|screenSize|keyboardHidden">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

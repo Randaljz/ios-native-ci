@@ -1,0 +1,135 @@
+name: android-emulator
+# Usable gate (consumer loop): build APK (official Feather bundled),
+# boot an Android emulator, install, tap "Jalankan Feather", assert
+# rc=0 + non-small frame PNG + result screenshot, tap another tab,
+# tap Add Source, and assert each tap registers, visibly changes the
+# UI, and does not crash the app. Raw SF-symbol icon names drawn as
+# text (globe.desk etc.) or a small frame fail the gate. Evidence
+# (logcat/result/screenshots/UI dumps/gate-summary) is always
+# uploaded as the emu-x86_64-evidence artifact.
+# emu-arm64 dropped: arm runner has no /dev/kvm and its SDK preview
+# sdkmanager fails (run 51426246686); x86_64+translation is the loop.
+# Green only when Feather is usable inside Android
+# (bionic/W^X/no-/tmp), not just on the Linux arm64 runner.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "android/**"
+      - "src/**"
+      - "guest/**"
+      - "Makefile"
+      - "scripts/android-emulator-test.sh"
+      - ".github/workflows/android-emulator.yml"
+permissions:
+  contents: read
+concurrency:
+  group: android-emulator-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build-apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate gate script
+        run: |
+          sh -n scripts/android-emulator-test.sh
+          bash -n scripts/android-emulator-test.sh
+          if command -v shellcheck >/dev/null 2>&1; then
+            shellcheck -s sh scripts/android-emulator-test.sh
+          else
+            echo "shellcheck not installed, skipped"
+          fi
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Install clang + lld and NDK
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang lld file zip
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018"
+      - name: Download official Feather IPA
+        run: |
+          curl -fL --retry 3 -o Feather.ipa https://github.com/claration/feather/releases/download/v2.10.1/Feather.ipa
+          sha256sum Feather.ipa
+          ls -lh Feather.ipa
+      - name: Build APK with Feather bundled
+        run: |
+          set -o pipefail
+          INA_NO_STRIP=1 FEATHER_IPA="$PWD/Feather.ipa" sh android/build-apk.sh 2>&1 | tee apk-build.log
+          sha256sum android/build/ina-debug.apk | tee apk-sha256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ina-apk-feather
+          path: |
+            android/build/ina-debug.apk
+            apk-build.log
+            apk-sha256.txt
+          if-no-files-found: error
+
+  emu-x86_64:
+    # x86_64 google_apis image carries ARM native-bridge translation,
+    # so the arm64 APK installs and the arm64 guest code executes
+    # under Android bionic. Fast KVM boot.
+    needs: build-apk
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ina-apk-feather
+          path: apk-in
+      - name: Verify APK artifact
+        run: |
+          APK=$(find apk-in -name "*.apk" | sort | head -n 1)
+          test -n "$APK"
+          test -s "$APK"
+          ls -lh "$APK"
+          sha256sum "$APK"
+      - name: Free disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android/sdk/ndk /opt/ghc /usr/local/share/boost || true
+          df -h /
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+      - name: Emulator x86_64 + Feather
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 4096M
+          disk-size: 4096M
+          heap-size: 512M
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: APK=$(find apk-in -name "*.apk" | sort | head -n 1); test -n "$APK" && sh scripts/android-emulator-test.sh "$APK"
+      - name: Gate summary
+        if: always()
+        run: |
+          if [ -f emu-out/gate-summary.txt ]; then
+            cat emu-out/gate-summary.txt
+            cat emu-out/gate-summary.txt >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "emu-out/gate-summary.txt missing (emulator/script died early)" \
+              | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+          ls -lh emu-out/ || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: emu-x86_64-evidence
+          path: emu-out/
+          if-no-files-found: error
+          retention-days: 14
+

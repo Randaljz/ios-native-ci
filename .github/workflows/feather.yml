@@ -1,0 +1,48 @@
+name: feather-native
+on: [workflow_dispatch, push]
+jobs:
+  feather-arm64:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build loader (arm64 native)
+        run: |
+          set -x
+          uname -m
+          make ina-loader
+          ls -lh ina-loader
+      - name: Download official Feather IPA
+        run: |
+          set -x
+          curl -fL --retry 3 -o Feather.ipa https://github.com/claration/feather/releases/download/v2.10.1/Feather.ipa
+          ls -lh Feather.ipa
+          sha256sum Feather.ipa
+          mkdir -p feather-app
+          python3 -c "import zipfile; zipfile.ZipFile('Feather.ipa').extractall('feather-app')"
+          ls -lh feather-app/Payload/Feather.app/Feather
+          file feather-app/Payload/Feather.app/Feather || true
+      - name: Run Feather (timeout 30s, capture crash/frame)
+        run: |
+          set +e
+          mkdir -p /tmp/ina-home/Documents /tmp/ina-home/Library
+          export INA_TRACE_PATH="$PWD/feather-trace.json"
+          INA_SWIFTUI_TRACE=1 timeout -s TERM 30 ./ina-loader -v feather-app/Payload/Feather.app/Feather > feather.out 2> feather.err
+          echo "feather_rc=$?" | tee feather.rc
+          echo "=== feather.out ==="; cat feather.out
+          echo "=== feather.err tail ==="; tail -n 1200 feather.err
+          ls -lh frame.png frame-after.png feather-trace.json 2>/dev/null || true
+          exit 0
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: feather-evidence
+          path: |
+            feather.out
+            feather.err
+            feather.rc
+            feather-trace.json
+            frame.png
+            frame-after.png
+          if-no-files-found: ignore

@@ -1,0 +1,39 @@
+name: ci
+on: [push, workflow_dispatch]
+jobs:
+  arm64-native:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install clang + lld (guest cross-compile only)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang lld file
+      - name: Build loader + guests, run tests natively on arm64
+        run: make test
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ina-evidence
+          path: |
+            hello.out
+            hello.err
+            objc.out
+            objc.err
+            wave2.out
+            wave2.err
+            wave2b.out
+            wave2b.err
+            wave3.out
+            wave3.err
+            wave4.out
+            wave4.err
+            frame2b.png
+            frame.png
+            frame-after.png
+            trace.json
+            unknown.log
+            elf.log
+          if-no-files-found: ignore

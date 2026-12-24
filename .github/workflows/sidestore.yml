@@ -1,0 +1,62 @@
+name: sidestore-native
+on: [workflow_dispatch, push]
+jobs:
+  sidestore-arm64:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build loader (arm64 native)
+        run: |
+          set -x
+          uname -m
+          make ina-loader
+          ls -lh ina-loader
+      - name: Download official SideStore IPA
+        run: |
+          set -x
+          curl -fL --retry 3 -o SideStore.ipa https://github.com/SideStore/SideStore/releases/download/0.7.0-alpha/SideStore.ipa
+          ls -lh SideStore.ipa
+          sha256sum SideStore.ipa
+          mkdir -p sidestore-app
+          python3 -c "import zipfile; zipfile.ZipFile('SideStore.ipa').extractall('sidestore-app')"
+          ls sidestore-app/Payload/
+      - name: Dry-run missing check
+        run: |
+          set +e
+          EXE=sidestore-app/Payload/SideStore.app/SideStore
+          echo "exe=$EXE"
+          ./ina-loader --dry-run "$EXE" > sidestore-dry.out 2> sidestore-dry.err
+          echo "dry_rc=$?" | tee sidestore-dry.rc
+          tail -n 60 sidestore-dry.err
+          grep -E "chained fixups|missing" sidestore-dry.err | tail -5
+          exit 0
+      - name: Run SideStore (timeout 30s, capture crash/frame)
+        run: |
+          set +e
+          EXE=sidestore-app/Payload/SideStore.app/SideStore
+          mkdir -p /tmp/ina-home/Documents /tmp/ina-home/Library
+          export HOME=/tmp/ina-home
+          export INA_TRACE_PATH="$PWD/sidestore-trace.json"
+          INA_SWIFTUI_TRACE=1 timeout -s TERM 30 ./ina-loader -v "$EXE" > sidestore.out 2> sidestore.err
+          echo "sidestore_rc=$?" | tee sidestore.rc
+          echo "=== sidestore.out ==="; cat sidestore.out
+          echo "=== sidestore.err tail ==="; tail -n 1200 sidestore.err
+          ls -lh frame.png frame-after.png sidestore-trace.json 2>/dev/null || true
+          exit 0
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sidestore-evidence
+          path: |
+            sidestore.out
+            sidestore.err
+            sidestore.rc
+            sidestore-dry.out
+            sidestore-dry.err
+            sidestore-dry.rc
+            sidestore-trace.json
+            frame.png
+            frame-after.png
+          if-no-files-found: ignore
