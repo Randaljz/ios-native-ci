@@ -174,8 +174,9 @@ public class MainActivity extends Activity {
             public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
             public void onTextChanged(CharSequence s, int a, int b, int c) { }
             public void afterTextChanged(android.text.Editable s) {
-                if (guestInteractive)
-                    sendGuest("draft " + s.toString().trim());
+                // No per-keystroke draft sync: each draft forces a
+                // native re-render and backlogs stdin ahead of Add.
+                // Add/Enter sends the full text in one command.
             }
         });
         // Keyboard Done/Enter submits Add Source (the native Add
